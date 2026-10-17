@@ -36,6 +36,7 @@ type Property = {
 export type GooglePickerAccount = {
   accountId: string;
   email: string | null;
+  removable?: boolean;
   requiresReconnect: boolean;
   unavailable?: boolean;
   apiDisabled?: boolean;
