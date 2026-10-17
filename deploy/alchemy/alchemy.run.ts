@@ -380,6 +380,7 @@ const dataEnv = {
   // Sign in with ChatGPT (hosted only). Unset = no button.
   OPENAI_SIWC_CLIENT_ID: optionalVar("OPENAI_SIWC_CLIENT_ID"),
   OPENAI_SIWC_CLIENT_SECRET: optionalSecret("OPENAI_SIWC_CLIENT_SECRET"),
+  GOOGLE_SERVICE_ACCOUNT_KEY: optionalSecret("GOOGLE_SERVICE_ACCOUNT_KEY"),
   OPENROUTER_API_KEY: optionalSecret("OPENROUTER_API_KEY"),
   OPENROUTER_BASE_URL: optionalVar("OPENROUTER_BASE_URL"),
   OPENROUTER_MODEL: optionalVar("OPENROUTER_MODEL"),

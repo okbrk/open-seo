@@ -88,6 +88,7 @@ declare namespace Cloudflare {
     // is set. Only a client OpenAI registered as confidential has a secret.
     OPENAI_SIWC_CLIENT_ID?: string;
     OPENAI_SIWC_CLIENT_SECRET?: string;
+    GOOGLE_SERVICE_ACCOUNT_KEY?: string;
     LOOPS_API_KEY?: string;
     LOOPS_TRANSACTIONAL_VERIFY_EMAIL_ID?: string;
     LOOPS_TRANSACTIONAL_RESET_PASSWORD_ID?: string;

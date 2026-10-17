@@ -79,6 +79,7 @@ export const listGscSites = createServerFn({ method: "POST" })
       accounts: siteList.accounts.map((grant) => ({
         accountId: grant.accountId,
         email: grant.email,
+        removable: grant.removable,
         requiresReconnect: grant.requiresReconnect,
         propertiesUnavailable: grant.propertiesUnavailable,
         apiDisabled: grant.apiDisabled,

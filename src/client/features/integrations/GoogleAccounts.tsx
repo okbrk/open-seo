@@ -122,7 +122,9 @@ function AccountList(props: AccountsProps) {
           {...props}
           account={account}
           onRemove={
-            props.manageAccountsUrl ? undefined : () => props.onRemove(account)
+            props.manageAccountsUrl || account.removable === false
+              ? undefined
+              : () => props.onRemove(account)
           }
         />
       ))}
