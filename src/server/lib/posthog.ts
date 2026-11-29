@@ -35,9 +35,9 @@ export async function captureServerError(
   if (!client) return;
 
   try {
-    await client.captureExceptionImmediate(error, distinctId, {
-      source: "server",
-      ...properties,
+    await client.captureExceptionImmediate(error, {
+      distinctId,
+      properties: { source: "server", ...properties },
     });
   } catch (posthogError) {
     console.error("posthog server capture failed", posthogError);
