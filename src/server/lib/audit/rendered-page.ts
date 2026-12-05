@@ -16,8 +16,10 @@ type RenderOptions = {
   // Either renderer may be missing: Docker has no browser binding, and the
   // Context key is optional on self-hosted Cloudflare deployments.
   browser?: Pick<BrowserRun, "quickAction">;
-  contextApiKey?: string;
-  auditId: string;
+  // Reaches Context.dev authenticated (provider-access.ts).
+  contextFetch?: typeof fetch | null;
+  /** Logged with each attempt; reads outside an audit have none. */
+  auditId?: string;
   // Counts every provider attempt, including rejected ones: both providers
   // bill a request whether or not the HTML turned out to be usable.
   usage: RenderUsage;
@@ -46,10 +48,10 @@ const contextSchema = z.object({
   finalDOMState: z.literal("loaded"),
 });
 
-// JSON escaping can expand an HTML byte up to sixfold. Bound the transport
-// before JSON.parse as well as the decoded HTML before it reaches the parser.
+// JSON escaping can expand HTML several-fold. Bound the transport before
+// JSON.parse as well as the decoded HTML before it reaches the parser.
 // A body cut off at the bound is incomplete JSON, so parsing rejects it.
-const MAX_RESPONSE_BYTES = 8 * MAX_HTML_BYTES;
+const MAX_RESPONSE_BYTES = 4 * MAX_HTML_BYTES;
 async function readProviderJson(
   response: Response | BrowserResponse,
 ): Promise<unknown> {
@@ -57,8 +59,8 @@ async function readProviderJson(
 }
 
 /**
- * The rendered HTML to analyze: the same first 1 MiB the direct crawl keeps,
- * which still holds the metadata and navigation the audit reads.
+ * The rendered HTML to analyze: the same first MAX_HTML_BYTES the direct
+ * crawl keeps.
  */
 function usableHtml(url: string, finalUrl: string, html: string) {
   // The existing direct fetch records redirects one hop at a time. A browser
@@ -113,7 +115,7 @@ async function renderWithCloudflare(
 
 async function renderWithContext(
   url: string,
-  contextApiKey: string,
+  contextFetch: typeof fetch,
 ): Promise<{
   html: string | null;
   credits: number;
@@ -134,8 +136,7 @@ async function renderWithContext(
   let creditsUsed: number | null = null;
   let httpStatus: number | null = null;
   try {
-    const response = await fetch(endpoint, {
-      headers: { Authorization: `Bearer ${contextApiKey}` },
+    const response = await contextFetch(endpoint, {
       signal: AbortSignal.timeout(35_000),
     });
     httpStatus = response.status;
@@ -181,10 +182,10 @@ async function renderPage(
     if (page) return page;
   }
 
-  if (options.contextApiKey) {
+  if (options.contextFetch) {
     const { html, credits, httpStatus } = await renderWithContext(
       url,
-      options.contextApiKey,
+      options.contextFetch,
     );
     options.usage.contextCredits += credits;
     console.info("site_audit:render", {

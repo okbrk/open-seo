@@ -1,10 +1,8 @@
 import * as React from "react";
 import { projectsQueryOptions } from "@/client/features/projects/projectQueries";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check } from "lucide-react";
 import { GoogleGlyph } from "@/client/features/gsc/GoogleGlyph";
-import { QueryError } from "@/client/components/QueryState";
-import { Spinner } from "@/client/components/Spinner";
+import { Btn } from "@/client/components/optic";
 import { GoogleLinkErrorAlert } from "@/client/features/integrations/GoogleLinkErrorAlert";
 import {
   GooglePropertyPicker,
@@ -18,10 +16,12 @@ import {
   startGoogleLink,
   useGoogleLinkPending,
 } from "@/client/features/integrations/startGoogleLink";
+import { hasNoGscWebsites } from "@/client/features/integrations/GscPropertySetupHelp";
+import { getErrorCode } from "@/client/lib/error-messages";
 import { captureClientEvent } from "@/client/lib/posthog";
-import { Button } from "@/client/components/ui/button";
-import { Spinner as SpinnerIcon } from "@/client/components/ui/spinner";
+import { OnboardingWait } from "@/client/features/onboarding/OnboardingWait";
 import { WizardFooter } from "@/client/features/onboarding/WizardFooter";
+import { LoadError, Note } from "@/client/features/settings/optic/layout";
 
 const GRANT_STATUS_KEY = ["gscGrantStatus"];
 
@@ -43,10 +43,8 @@ export function SearchConsoleOnboardingStep(props: NavigationProps) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Connect Google Search Console
-        </h1>
-        <p className="mt-3 text-sm text-muted-foreground">
+        <h1 className="o-ob-title">Connect Google Search Console</h1>
+        <p className="o-ob-lede">
           See which Google searches bring people to your site.
         </p>
       </div>
@@ -56,14 +54,14 @@ export function SearchConsoleOnboardingStep(props: NavigationProps) {
       ) : (
         <>
           {projectsQuery.isError ? (
-            <QueryError
+            <LoadError
               error={projectsQuery.error}
               fallback="Couldn't load your project."
               onRetry={() => void projectsQuery.refetch()}
-              isRetrying={projectsQuery.isFetching}
+              retrying={projectsQuery.isFetching}
             />
           ) : (
-            <Spinner size="sm" label="Checking…" />
+            <OnboardingWait />
           )}
           <WizardFooter
             onBack={props.onBack}
@@ -120,11 +118,24 @@ function GscConnect({
     void queryClient.invalidateQueries({ queryKey: GRANT_STATUS_KEY });
   }, [requiresReconnect, queryClient, projectId]);
 
+  const noWebsites = hasNoGscWebsites(
+    accounts,
+    sitesQuery.isLoading,
+    sitesQuery.isError,
+  );
+  React.useEffect(() => {
+    if (noWebsites) captureClientEvent("onboarding:gsc_no_properties");
+  }, [noWebsites]);
+
   const setSiteMutation = useMutation({
     mutationFn: (selected: GooglePickerSelection) =>
       googleProviders.gsc.save(projectId, selected),
+    onError: (error) => {
+      captureClientEvent("onboarding:gsc_property_select_failed", {
+        error_code: getErrorCode(error) ?? "UNKNOWN",
+      });
+    },
     onSuccess: () => {
-      captureClientEvent("gsc:property_select");
       void queryClient.invalidateQueries({ queryKey: connectionKey });
       // The dashboard checklist reads the same connection state.
       void queryClient.invalidateQueries({
@@ -147,23 +158,18 @@ function GscConnect({
   return (
     <fieldset disabled={busy} className="min-w-0">
       {connectionQuery.isLoading ? (
-        <Spinner size="sm" label="Checking…" />
+        <OnboardingWait />
       ) : connectionQuery.isError && !connection ? (
-        <QueryError
+        <LoadError
           fallback="Couldn't check your Google connection."
           onRetry={() => void connectionQuery.refetch()}
-          isRetrying={connectionQuery.isFetching}
+          retrying={connectionQuery.isFetching}
         />
       ) : connected ? (
-        <div className="flex items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-3.5 text-sm">
-          <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success/20 text-success">
-            <Check className="size-3.5" />
-          </span>
-          <span className="min-w-0 text-foreground/80">
-            Connected to{" "}
-            <span className="font-mono break-all">{connection?.property}</span>.
-          </span>
-        </div>
+        <Note tone="ok">
+          Connected to{" "}
+          <span className="font-mono break-all">{connection?.property}</span>.
+        </Note>
       ) : (
         <div className="space-y-4">
           <GoogleLinkErrorAlert provider="gsc" />
@@ -179,7 +185,7 @@ function GscConnect({
               onSave={() =>
                 selection && !busy && setSiteMutation.mutate(selection)
               }
-              renderActions={(disabled) => (
+              renderActions={(save) => (
                 <WizardFooter
                   onBack={onBack}
                   onSkip={onSkip}
@@ -187,7 +193,8 @@ function GscConnect({
                   continueLabel={
                     setSiteMutation.isPending ? "Saving…" : "Save and continue"
                   }
-                  continueDisabled={disabled}
+                  continueAction={save ? undefined : null}
+                  continueDisabled={save?.disabled}
                   continueRef={continueRef}
                   onContinue={() =>
                     selection && !busy && setSiteMutation.mutate(selection)
@@ -199,21 +206,14 @@ function GscConnect({
               onReconnect={handleConnect}
             />
           ) : (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-auto gap-2.5 bg-card px-4 py-2.5 font-semibold shadow-sm hover:bg-background hover:shadow dark:border-border dark:bg-card dark:hover:bg-background"
+            <Btn
+              size="lg"
               onClick={handleConnect}
-              disabled={linking}
-              aria-busy={linking}
+              pending={linking}
+              icon={<GoogleGlyph />}
             >
-              {linking ? (
-                <SpinnerIcon />
-              ) : (
-                <GoogleGlyph className="size-[18px]" />
-              )}
               {linking ? "Opening Google…" : "Connect with Google"}
-            </Button>
+            </Btn>
           )}
         </div>
       )}
@@ -222,8 +222,9 @@ function GscConnect({
           onBack={onBack}
           onSkip={connected ? undefined : onSkip}
           skipLabel="Skip for now"
-          onContinue={connected ? onNext : undefined}
-          continueLabel={connected ? "Continue" : "Save and continue"}
+          onContinue={onNext}
+          // Until it's connected, the step's own button is the way forward.
+          continueAction={connected ? undefined : null}
         />
       )}
     </fieldset>

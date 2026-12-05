@@ -29,19 +29,52 @@ describe("dataforseoPricing", () => {
       credits: 39,
     },
     {
-      name: "live SERP at the default depth (2 pages)",
-      estimateUsd: dataforseoPricing.serp.live({ keyword: "seo", ...location }),
-      rawUsd: 0.0035,
+      name: "SERP search at the default depth (page 1), poisoned-page check included",
+      estimateUsd: dataforseoPricing.serp.taskPost({
+        keyword: "seo",
+        ...location,
+      }),
+      rawUsd: 0.0024,
+      credits: 4,
+    },
+    {
+      name: "SERP search with final URLs (standard queue, half the rate)",
+      estimateUsd: dataforseoPricing.serp.taskPost({
+        keyword: "seo",
+        ...location,
+        finalUrls: true,
+      }),
+      rawUsd: 0.0012,
+      credits: 2,
+    },
+    {
+      name: "SERP search at depth 20",
+      estimateUsd: dataforseoPricing.serp.taskPost({
+        keyword: "seo",
+        ...location,
+        depth: 20,
+      }),
+      rawUsd: 0.0033,
       credits: 5,
     },
     {
-      name: "live SERP for a keyword with a search operator (billed 5x)",
-      estimateUsd: dataforseoPricing.serp.live({
+      name: "SERP search at depth 100",
+      estimateUsd: dataforseoPricing.serp.taskPost({
+        keyword: "seo",
+        ...location,
+        depth: 100,
+      }),
+      rawUsd: 0.0105,
+      credits: 14,
+    },
+    {
+      name: "SERP search for a keyword with a search operator (billed 5x)",
+      estimateUsd: dataforseoPricing.serp.taskPost({
         keyword: "site:example.com seo",
         ...location,
       }),
-      rawUsd: 0.0175,
-      credits: 23,
+      rawUsd: 0.012,
+      credits: 16,
     },
     {
       name: "Lighthouse run",
@@ -130,6 +163,26 @@ describe("dataforseoPricing", () => {
       billedUsd: 0.0024,
     },
     {
+      name: "rank check read at depth 40, poisoned-page check included",
+      estimateUsd: dataforseoPricing.serp.rankCheckTaskPost({
+        tasks: [{ keyword: "x", keywordId: "kw", device: "desktop" }],
+        ...location,
+        depth: 40,
+      }),
+      billedUsd: 0.00255,
+    },
+    {
+      name: "rank check read of an operator keyword, poisoned-page check included",
+      estimateUsd: dataforseoPricing.serp.rankCheckTaskPost({
+        tasks: [
+          { keyword: "site:x.com x", keywordId: "kw", device: "desktop" },
+        ],
+        ...location,
+        depth: 10,
+      }),
+      billedUsd: 0.006,
+    },
+    {
       name: "Claude response with web search",
       estimateUsd: dataforseoPricing.aiSearch.llmResponse({
         userPrompt: "x",
@@ -142,7 +195,11 @@ describe("dataforseoPricing", () => {
   ])(
     "holds at least the measured bill: $name",
     ({ estimateUsd, billedUsd }) => {
-      expect(estimateUsd).toBeGreaterThanOrEqual(billedUsd);
+      // Metering reserves and settles in credits, and summed prices carry
+      // float error a USD comparison would trip on.
+      expect(creditsForProviderUsd(estimateUsd)).toBeGreaterThanOrEqual(
+        creditsForProviderUsd(billedUsd),
+      );
     },
   );
 
@@ -159,25 +216,10 @@ describe("dataforseoPricing", () => {
       })),
       ...location,
       depth: 20,
-      targetDomain: "example.com",
     });
-    expect(creditsForProviderUsd(estimateUsd)).toBe(
-      estimateRankCheckCredits(keywords, "desktop", 20, "queued").costCredits,
-    );
-  });
-
-  it("prices a live operator rank check the way the rank check estimate does", () => {
-    const keyword = "site:example.com seo";
-    const estimateUsd = dataforseoPricing.serp.rankCheck({
-      keyword,
-      keywordId: "id",
-      ...location,
-      device: "desktop",
-      depth: 20,
-      targetDomain: "example.com",
-    });
-    expect(creditsForProviderUsd(estimateUsd)).toBe(
-      estimateRankCheckCredits([keyword], "desktop", 20, "live").costCredits,
+    // The estimate is the worst case: two reads.
+    expect(2 * creditsForProviderUsd(estimateUsd)).toBe(
+      estimateRankCheckCredits(keywords, "desktop", 20).costCredits,
     );
   });
 });

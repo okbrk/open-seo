@@ -1,14 +1,21 @@
-import { Sparkles } from "lucide-react";
+import { SparkleIcon } from "@phosphor-icons/react";
 import { Badge } from "@/client/components/ui/badge";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/client/components/ui/tooltip";
 import { exportRows } from "@/client/lib/exportRows";
 import { captureClientEvent } from "@/client/lib/posthog";
+import { isGoogleRedirect } from "@/shared/google-serp-url";
 import { formatLocationLabel } from "@/shared/keyword-locations";
 import type {
   RankTrackingDeviceResult,
   RankTrackingRow,
 } from "@/types/schemas/rank-tracking";
+import { formatExportTimestamp } from "@/client/lib/db-timestamp";
 
-const FEATURE_SHORT_LABELS: Record<string, string> = {
+export const FEATURE_SHORT_LABELS: Record<string, string> = {
   featured_snippet: "FS",
   people_also_ask: "PAA",
   ai_overview: "AI",
@@ -20,7 +27,7 @@ const FEATURE_SHORT_LABELS: Record<string, string> = {
   top_stories: "News",
 };
 
-const FEATURE_TOOLTIPS: Record<string, string> = {
+export const FEATURE_TOOLTIPS: Record<string, string> = {
   featured_snippet:
     "Featured Snippet — highlighted answer box at top of results",
   people_also_ask: "People Also Ask — expandable related questions",
@@ -46,7 +53,7 @@ export function SerpFeatureTags({ features }: { features: string[] }) {
           className="cursor-help"
           title={FEATURE_TOOLTIPS[f] ?? f}
         >
-          {f === "ai_overview" && <Sparkles />}
+          {f === "ai_overview" && <SparkleIcon />}
           {FEATURE_SHORT_LABELS[f]}
         </Badge>
       ))}
@@ -117,9 +124,30 @@ export function DeviceUrlCell({
   if (!result.rankingUrl) {
     return <span className="text-xs text-muted-foreground">-</span>;
   }
+  const href = toFullUrl(result.rankingUrl, domain);
+  // Until a run resolves them, Google's goto links have no useful path to show.
+  if (isGoogleRedirect(result.rankingUrl)) {
+    return (
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block w-fit text-xs underline"
+            />
+          }
+        >
+          View page
+        </TooltipTrigger>
+        <TooltipContent>Google hid this page's address.</TooltipContent>
+      </Tooltip>
+    );
+  }
   return (
     <a
-      href={toFullUrl(result.rankingUrl, domain)}
+      href={href}
       target="_blank"
       rel="noopener noreferrer"
       className="block truncate text-xs hover:underline"
@@ -177,6 +205,7 @@ function buildRankTrackingExport(
           "Desktop Change",
           "Desktop URL",
           "Desktop SERP Features",
+          "Desktop Checked At (UTC)",
         ]
       : []),
     ...(showMobile
@@ -185,6 +214,7 @@ function buildRankTrackingExport(
           "Mobile Change",
           "Mobile URL",
           "Mobile SERP Features",
+          "Mobile Checked At (UTC)",
         ]
       : []),
   ];
@@ -201,6 +231,9 @@ function buildRankTrackingExport(
           csvChange(row.desktop.position, row.desktop.previousPosition),
           row.desktop.rankingUrl ?? "",
           row.desktop.serpFeatures.join(", "),
+          row.desktop.checkedAt
+            ? formatExportTimestamp(row.desktop.checkedAt)
+            : "",
         ]
       : []),
     ...(showMobile
@@ -209,6 +242,9 @@ function buildRankTrackingExport(
           csvChange(row.mobile.position, row.mobile.previousPosition),
           row.mobile.rankingUrl ?? "",
           row.mobile.serpFeatures.join(", "),
+          row.mobile.checkedAt
+            ? formatExportTimestamp(row.mobile.checkedAt)
+            : "",
         ]
       : []),
   ]);
@@ -254,7 +290,7 @@ export function exportRankTracking(args: {
   }
 }
 
-function toPath(url: string): string {
+export function toPath(url: string): string {
   try {
     return new URL(url).pathname;
   } catch {
@@ -262,7 +298,7 @@ function toPath(url: string): string {
   }
 }
 
-function toFullUrl(url: string, domain: string): string {
+export function toFullUrl(url: string, domain: string): string {
   if (url.startsWith("http")) return url;
   return `https://${domain}${url}`;
 }

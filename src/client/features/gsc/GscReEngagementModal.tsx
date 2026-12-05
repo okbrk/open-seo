@@ -1,12 +1,9 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/client/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
-  DialogHeader,
   DialogTitle,
 } from "@/client/components/ui/dialog";
 import { GoogleGlyph } from "@/client/features/gsc/GoogleGlyph";
@@ -18,8 +15,8 @@ import { getGscGrantStatus } from "@/serverFunctions/gsc";
 import { dismissGscNudge } from "@/serverFunctions/onboarding";
 
 /**
- * One-time re-engagement prompt nudging users who finished onboarding *before*
- * the Search Console step existed to connect GSC. Hosted-only because this is
+ * One-time prompt nudging users who finished onboarding without the Search
+ * Console step (legacy users, and users onboarded by an agent) to connect GSC. Hosted-only because this is
  * a hosted onboarding re-engagement nudge. Shows once — server-persisted
  * dismissal means it never reappears after the user connects or dismisses, on
  * any device.
@@ -38,6 +35,7 @@ export function GscReEngagementModal({
   const queryClient = useQueryClient();
   const [closed, setClosed] = React.useState(false);
   const shownRef = React.useRef(false);
+  const connectRef = React.useRef<HTMLButtonElement>(null);
 
   const onboardingQuery = useQuery({
     ...onboardingAnswersQueryOptions(),
@@ -56,10 +54,10 @@ export function GscReEngagementModal({
     },
   });
 
-  // Legacy users — those who finished onboarding before it included the Search
-  // Console step — have no gscNudgeDismissedAt set, so they're the only ones who
-  // see this. Anyone who completes current onboarding gets it stamped (they
-  // already saw that step), and dismissing/connecting clears it too.
+  // Users who finished onboarding outside the wizard have no
+  // gscNudgeDismissedAt set: legacy users from before the step existed, and
+  // users whose agent completed onboarding by connecting over MCP or calling
+  // create_project. Completing the wizard, dismissing, or connecting stamps it.
   const eligible =
     hosted &&
     !suppressed &&
@@ -110,25 +108,46 @@ export function GscReEngagementModal({
         if (!open) handleDismiss();
       }}
     >
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle className="text-lg">
-            New: Connect Google Search Console
-          </DialogTitle>
-          <DialogDescription>
-            Bring your real clicks, impressions, and rankings into OpenSEO and
-            query them from Claude or Codex over MCP. It never uses credits.
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="ghost" onClick={handleDismiss}>
+      <DialogContent
+        className="o-area-search-performance sp-nudge gap-5 p-6 sm:max-w-md"
+        showCloseButton={false}
+        initialFocus={connectRef}
+      >
+        <div className="flex items-start gap-4">
+          <span className="sp-nudge-mark" aria-hidden>
+            <GoogleGlyph className="size-5" />
+          </span>
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <DialogTitle className="text-[15px] leading-5 font-semibold">
+              Connect Google Search Console
+            </DialogTitle>
+            <DialogDescription className="o-dialog-body">
+              Bring your real clicks, impressions, and rankings into OpenSEO and
+              query them from Claude or Codex over MCP. It never uses credits.
+            </DialogDescription>
+          </div>
+        </div>
+        <div className="o-dialog-actions">
+          <button
+            type="button"
+            className="o-btn o-btn-quiet"
+            onClick={handleDismiss}
+          >
             Maybe later
-          </Button>
-          <Button variant="outline" onClick={handleConnect}>
-            <GoogleGlyph className="size-[18px]" />
+          </button>
+          <button
+            ref={connectRef}
+            type="button"
+            className="o-btn o-btn-primary"
+            onClick={handleConnect}
+          >
+            {/* Google's mark needs a white chip to stay legible on blue. */}
+            <span className="sp-nudge-chip" aria-hidden>
+              <GoogleGlyph className="size-3.5" />
+            </span>
             Connect with Google
-          </Button>
-        </DialogFooter>
+          </button>
+        </div>
       </DialogContent>
     </Dialog>
   );

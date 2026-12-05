@@ -1,23 +1,25 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useAppForm } from "@/client/components/form/useAppForm";
-import { Alert, AlertDescription } from "@/client/components/ui/alert";
-import { Button } from "@/client/components/ui/button";
+import { Btn } from "@/client/components/optic";
 import {
   AuthPageCard,
   AuthPageShell,
   authRedirectSearchSchema,
 } from "@/client/features/auth/AuthPage";
+import { Note } from "@/client/features/settings/optic/layout";
 import { getFormError } from "@/client/lib/forms";
 import { authClient } from "@/lib/auth-client";
-import { isHostedClientAuthMode } from "@/lib/auth-mode";
+import { isHostedClientAuthMode, usesBetterAuthClient } from "@/lib/auth-mode";
 import { getSignInSearch, normalizeAuthRedirect } from "@/lib/auth-redirect";
 import { z } from "zod";
+import { pageHead } from "@/client/lib/pageHead";
 
 const forgotPasswordSchema = z.object({
   email: z.string().trim().email("Enter a valid email address."),
 });
 
 export const Route = createFileRoute("/forgot-password")({
+  head: () => pageHead("Forgot password"),
   validateSearch: authRedirectSearchSchema,
   component: ForgotPasswordPage,
 });
@@ -26,6 +28,9 @@ function ForgotPasswordPage() {
   const search = Route.useSearch();
   const redirectTo = normalizeAuthRedirect(search.redirect);
   const isHostedMode = isHostedClientAuthMode();
+  // Self-hosted accounts have no email transport; the operator resets
+  // passwords with the admin command.
+  const isOperatorReset = !isHostedMode && usesBetterAuthClient();
 
   const form = useAppForm({
     defaultValues: {
@@ -85,14 +90,16 @@ function ForgotPasswordPage() {
                   ? undefined
                   : isHostedMode
                     ? "Enter your email and we'll send you a password reset link."
-                    : "Password reset isn't available right now."
+                    : isOperatorReset
+                      ? "Ask your server administrator to reset your password."
+                      : "Password reset isn't available right now."
               }
               footer={
-                <p className="text-sm">
+                <p>
                   <Link
                     to="/sign-in"
                     search={getSignInSearch(redirectTo)}
-                    className="text-muted-foreground hover:text-foreground transition-colors"
+                    className="o-auth-link o-auth-link-quiet"
                   >
                     Back to sign in
                   </Link>
@@ -100,12 +107,11 @@ function ForgotPasswordPage() {
               }
             >
               {isSuccess ? (
-                <Alert variant="success">
-                  <AlertDescription>
-                    If an account exists for {submittedEmail}, you'll receive
-                    password reset instructions shortly.
-                  </AlertDescription>
-                </Alert>
+                <Note tone="ok">
+                  If an account exists for {submittedEmail}, you'll receive
+                  password reset instructions shortly. Don't see it? Check your
+                  spam folder.
+                </Note>
               ) : (
                 <form.AppForm>
                   <form.Form className="space-y-4">
@@ -123,13 +129,11 @@ function ForgotPasswordPage() {
                     </form.AppField>
 
                     {errorMessage ? (
-                      <Alert variant="destructive">
-                        <AlertDescription>{errorMessage}</AlertDescription>
-                      </Alert>
+                      <Note tone="bad">{errorMessage}</Note>
                     ) : null}
-                    <Button
+                    <Btn
                       type="submit"
-                      variant="secondary"
+                      size="lg"
                       className="w-full"
                       pending={isSubmitting}
                       disabled={!isHostedMode}
@@ -137,7 +141,7 @@ function ForgotPasswordPage() {
                       {isSubmitting
                         ? "Sending reset link..."
                         : "Send reset link"}
-                    </Button>
+                    </Btn>
                   </form.Form>
                 </form.AppForm>
               )}

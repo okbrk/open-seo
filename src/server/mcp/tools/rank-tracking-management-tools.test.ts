@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { AppError } from "@/server/lib/errors";
 import { addRankTrackingKeywordsTool } from "./add-rank-tracking-keywords";
 import { createRankTrackerTool } from "./create-rank-tracker";
 import { getRankTrackerTool } from "./get-rank-tracker";
@@ -7,10 +8,11 @@ import { runRankTrackerTool } from "./run-rank-tracker";
 import { makeToolContext, textContent } from "./tool-test-support";
 
 const mocks = vi.hoisted(() => ({
-  getProjectForOrganization: vi.fn(),
+  getAccessibleProject: vi.fn(),
   createConfig: vi.fn(),
   getTracker: vi.fn(),
   addKeywords: vi.fn(),
+  refreshKeywordMetrics: vi.fn(),
   triggerCheck: vi.fn(),
   captureServerEvent: vi.fn(),
   waitUntil: vi.fn(),
@@ -22,7 +24,7 @@ vi.mock("cloudflare:workers", () => ({
 }));
 vi.mock("@/server/features/projects/services/ProjectService", () => ({
   ProjectService: {
-    getProjectForOrganization: mocks.getProjectForOrganization,
+    getAccessibleProject: mocks.getAccessibleProject,
   },
 }));
 vi.mock("@/server/features/rank-tracking/services/RankTrackingService", () => ({
@@ -30,6 +32,7 @@ vi.mock("@/server/features/rank-tracking/services/RankTrackingService", () => ({
     createConfig: mocks.createConfig,
     getTracker: mocks.getTracker,
     addKeywords: mocks.addKeywords,
+    refreshKeywordMetrics: mocks.refreshKeywordMetrics,
     triggerCheck: mocks.triggerCheck,
   },
 }));
@@ -52,13 +55,14 @@ const createdConfig = {
 
 describe("rank tracking management MCP tools", () => {
   beforeEach(() => {
-    mocks.getProjectForOrganization.mockResolvedValue({
+    mocks.getAccessibleProject.mockResolvedValue({
       id: projectId,
       domain: "openseo.so",
       locationCode: 2840,
       languageCode: "en",
     });
     mocks.captureServerEvent.mockResolvedValue(undefined);
+    mocks.refreshKeywordMetrics.mockResolvedValue({ updated: 1 });
   });
 
   it("creates a manual tracker from project defaults without spending credits", async () => {
@@ -88,7 +92,6 @@ describe("rank tracking management MCP tools", () => {
       organizationId: "org_123",
       properties: {
         project_id: projectId,
-        domain: "openseo.so",
         devices: "mobile",
         schedule: "manual",
         source: "mcp",
@@ -142,16 +145,35 @@ describe("rank tracking management MCP tools", () => {
       toolContext,
     );
     expect(textContent(added)).toContain("Added 1 of 3 requested");
+    expect(textContent(added)).toContain(
+      "Fetched search volume, difficulty and CPC for 1 keyword.",
+    );
     expect(added.structuredContent).toMatchObject({ requested: 3, added: 1 });
     expect(mocks.addKeywords).toHaveBeenCalledWith(
-      trackerId,
-      projectId,
+      { configId: trackerId, projectId, organizationId: "org_123" },
       ["seo", "SEO", "existing"],
       {
         kind: "credit_ceiling",
         maxEstimatedScheduledCheckCredits: undefined,
       },
       true,
+    );
+  });
+
+  it("keeps the add successful when a billing refusal stops the metrics fetch", async () => {
+    mocks.addKeywords.mockResolvedValue({ added: 1, addedIds: [keywordId] });
+    mocks.refreshKeywordMetrics.mockRejectedValue(
+      new AppError("INSUFFICIENT_CREDITS"),
+    );
+
+    const added = await addRankTrackingKeywordsTool.handler(
+      { projectId, trackerId, keywords: ["seo"] },
+      toolContext,
+    );
+
+    expect(added.structuredContent).toMatchObject({ added: 1 });
+    expect(textContent(added)).toContain(
+      "Search volume was not fetched (INSUFFICIENT_CREDITS).",
     );
   });
 

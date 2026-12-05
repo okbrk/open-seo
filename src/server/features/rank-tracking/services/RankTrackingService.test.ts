@@ -3,7 +3,7 @@ import { MAX_CONFIGS_PER_PROJECT } from "@/shared/rank-tracking";
 import { RankTrackingService } from "./RankTrackingService";
 
 const mocks = vi.hoisted(() => ({
-  getConfigByProjectDomainLocation: vi.fn(),
+  getConfigByProjectDomainMarket: vi.fn(),
   getConfigById: vi.fn(),
   getConfigsForProject: vi.fn(),
   createConfig: vi.fn(),
@@ -16,14 +16,11 @@ const mocks = vi.hoisted(() => ({
   customerHasPaidPlan: vi.fn(),
 }));
 
-// These tests cover normal scheduling, not the temporary pause.
-vi.mock("@/shared/rank-tracking-pause", () => ({
-  SCHEDULED_RANK_CHECKS_PAUSED: false,
-}));
 vi.mock("cloudflare:workers", () => ({
   env: { RANK_CHECK_WORKFLOW: { create: mocks.startWorkflow } },
 }));
 vi.mock("@/server/lib/runtime-env", () => ({
+  getOptionalEnvValue: () => Promise.resolve(undefined),
   getRequiredEnvValue: () => Promise.resolve("basic-key"),
   isHostedServerAuthMode: mocks.isHosted,
 }));
@@ -41,7 +38,8 @@ const archivedConfig = {
   projectId: "project_1",
   domain: "acme.com",
   locationCode: 2840,
-  languageCode: "en",
+  languageCode: "es",
+  locationName: "Austin,Texas,United States",
   devices: "both" as const,
   serpDepth: 20,
   scheduleInterval: "weekly" as const,
@@ -81,12 +79,11 @@ describe("RankTrackingService.createConfig", () => {
   });
 
   it("reactivates an archived config instead of throwing, applying the new settings", async () => {
-    mocks.getConfigByProjectDomainLocation.mockResolvedValue(archivedConfig);
+    mocks.getConfigByProjectDomainMarket.mockResolvedValue(archivedConfig);
     mocks.getConfigsForProject.mockResolvedValue([]);
     mocks.updateConfig.mockResolvedValue(undefined);
     mocks.getConfigById.mockResolvedValue({
       ...archivedConfig,
-      languageCode: "es",
       devices: "desktop",
       serpDepth: 40,
       scheduleInterval: "daily",
@@ -109,7 +106,6 @@ describe("RankTrackingService.createConfig", () => {
       "project_1",
       expect.objectContaining({
         isActive: true,
-        languageCode: "es",
         devices: "desktop",
         serpDepth: 40,
         scheduleInterval: "daily",
@@ -120,8 +116,8 @@ describe("RankTrackingService.createConfig", () => {
     expect(mocks.createConfig).not.toHaveBeenCalled();
   });
 
-  it("throws when an active config already tracks the same domain + location", async () => {
-    mocks.getConfigByProjectDomainLocation.mockResolvedValue({
+  it("throws when an active config already tracks the same domain + location + language", async () => {
+    mocks.getConfigByProjectDomainMarket.mockResolvedValue({
       ...archivedConfig,
       isActive: true,
     });
@@ -133,8 +129,8 @@ describe("RankTrackingService.createConfig", () => {
     expect(mocks.createConfig).not.toHaveBeenCalled();
   });
 
-  it("keys the duplicate check on locationName so national and city configs coexist", async () => {
-    mocks.getConfigByProjectDomainLocation.mockResolvedValue(null);
+  it("keys the duplicate check on language and locationName so those configs coexist", async () => {
+    mocks.getConfigByProjectDomainMarket.mockResolvedValue(null);
     mocks.getConfigsForProject.mockResolvedValue([]);
     mocks.createConfig.mockResolvedValue(undefined);
 
@@ -144,25 +140,27 @@ describe("RankTrackingService.createConfig", () => {
       ...baseInput,
       locationName: "Enid,Oklahoma,United States",
     });
-    expect(mocks.getConfigByProjectDomainLocation).toHaveBeenCalledWith(
+    expect(mocks.getConfigByProjectDomainMarket).toHaveBeenCalledWith(
       "project_1",
       "acme.com",
       2840,
+      "es",
       "Enid,Oklahoma,United States",
     );
 
     // National config: the lookup is scoped to NULL locationName.
     await RankTrackingService.createConfig(baseInput);
-    expect(mocks.getConfigByProjectDomainLocation).toHaveBeenLastCalledWith(
+    expect(mocks.getConfigByProjectDomainMarket).toHaveBeenLastCalledWith(
       "project_1",
       "acme.com",
       2840,
+      "es",
       null,
     );
   });
 
   it("rejects reactivating an archived config when the project is at the active-config cap", async () => {
-    mocks.getConfigByProjectDomainLocation.mockResolvedValue(archivedConfig);
+    mocks.getConfigByProjectDomainMarket.mockResolvedValue(archivedConfig);
     mocks.getConfigsForProject.mockResolvedValue(
       Array.from({ length: MAX_CONFIGS_PER_PROJECT }, (_, i) => ({
         ...archivedConfig,
@@ -190,7 +188,7 @@ describe("RankTrackingService.createConfig", () => {
   ])(
     "resolves an omitted language to %s",
     async (_case, overrides, expected) => {
-      mocks.getConfigByProjectDomainLocation.mockResolvedValue(null);
+      mocks.getConfigByProjectDomainMarket.mockResolvedValue(null);
       mocks.getConfigsForProject.mockResolvedValue([]);
       mocks.createConfig.mockResolvedValue(undefined);
 
@@ -210,7 +208,7 @@ describe("RankTrackingService.createConfig", () => {
 
   it("rejects a locationName the sandbox refuses, pointing at search_serp_locations", async () => {
     stubSandbox(40501, "Invalid Field: 'location_name'.");
-    mocks.getConfigByProjectDomainLocation.mockResolvedValue(null);
+    mocks.getConfigByProjectDomainMarket.mockResolvedValue(null);
     mocks.getConfigsForProject.mockResolvedValue([]);
 
     const error = await RankTrackingService.createConfig({
@@ -221,6 +219,36 @@ describe("RankTrackingService.createConfig", () => {
     expect(error).toMatchObject({ code: "VALIDATION_ERROR" });
     expect(String(error)).toContain("search_serp_locations");
     expect(mocks.createConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe("RankTrackingService.getConfigs", () => {
+  it("lists the project's own site first, however its website was entered", async () => {
+    mocks.getConfigsForProject.mockResolvedValue([
+      { id: "competitor", domain: "rival.com" },
+      { id: "own", domain: "acme.com" },
+    ]);
+
+    const configs = await RankTrackingService.getConfigs(
+      "project_1",
+      "https://www.Acme.com/services",
+    );
+
+    expect(configs.map((config) => config.id)).toEqual(["own", "competitor"]);
+  });
+
+  it("keeps creation order when the project website has no domain in it", async () => {
+    mocks.getConfigsForProject.mockResolvedValue([
+      { id: "first", domain: "rival.com" },
+      { id: "second", domain: "acme.com" },
+    ]);
+
+    const configs = await RankTrackingService.getConfigs(
+      "project_1",
+      "https://",
+    );
+
+    expect(configs.map((config) => config.id)).toEqual(["first", "second"]);
   });
 });
 
@@ -271,11 +299,37 @@ describe("RankTrackingService.updateConfig schedule", () => {
         scheduleTime: { hour: 9, minute: 30 },
       },
     ],
+    ["a changed country", { locationCode: 2826 }],
+    ["a changed language", { languageCode: "en" }],
+    ["a changed city", { locationName: "Dallas,Texas,United States" }],
+    ["clearing the city to national", { locationName: null }],
   ])("rejects %s", async (_case, input) => {
     await expect(
       RankTrackingService.updateConfig("config_archived", "project_1", input),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
     expect(mocks.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it("allows resending unchanged market values, including legacy city codes, without writing them", async () => {
+    mocks.getConfigById.mockResolvedValue({
+      ...archivedConfig,
+      isActive: true,
+      locationCode: 1014091,
+      nextCheckAt: "2026-03-15T21:00:00.000Z",
+    });
+
+    await RankTrackingService.updateConfig("config_archived", "project_1", {
+      locationCode: 1014091,
+      languageCode: "es",
+      locationName: "Austin,Texas,United States",
+      devices: "mobile",
+    });
+
+    expect(mocks.updateConfig).toHaveBeenCalledWith(
+      "config_archived",
+      "project_1",
+      { devices: "mobile" },
+    );
   });
 });
 

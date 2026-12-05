@@ -8,6 +8,7 @@ export const GSC_DIMENSIONS = [
   "device",
   "date",
   "searchAppearance",
+  "brandedClassification",
 ] as const;
 export const GSC_FILTER_OPERATORS = [
   "equals",
@@ -39,6 +40,9 @@ export const GSC_DEFAULT_ROW_LIMIT = 250;
 // supports up to 25000, but we keep fetched == returned so counts stay honest;
 // the agent paginates with `startRow` for more.
 export const GSC_MAX_ROW_LIMIT = 1000;
+// The most rows Google returns in one searchAnalytics.query. Rows come sorted
+// by clicks, so a scan for low-click rows (striking distance) reads this many.
+export const GSC_API_MAX_ROW_LIMIT = 25000;
 // GSC data trails by ~2-3 days; default the end of convenience ranges before it.
 const GSC_DATA_LAG_DAYS = 3;
 
@@ -87,14 +91,15 @@ function subtractUtcMonths(date: Date, months: number): Date {
   return d;
 }
 
+// GSC treats both startDate and endDate as inclusive, so an N-day window starts N-1 days before the end.
 function subtractRange(end: Date, range: GscDateRange): Date {
   const d = new Date(end);
   switch (range) {
     case "last_7_days":
-      d.setUTCDate(d.getUTCDate() - 7);
+      d.setUTCDate(d.getUTCDate() - 6);
       break;
     case "last_28_days":
-      d.setUTCDate(d.getUTCDate() - 28);
+      d.setUTCDate(d.getUTCDate() - 27);
       break;
     case "last_3_months":
       return subtractUtcMonths(d, 3);

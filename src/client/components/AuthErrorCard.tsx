@@ -1,19 +1,13 @@
 import { useEffect, type ReactNode } from "react";
-import { ShieldAlert } from "lucide-react";
+import { ShieldWarningIcon } from "@phosphor-icons/react";
 import {
   getErrorCode,
   getStandardErrorMessage,
 } from "@/client/lib/error-messages";
-import { Alert, AlertDescription } from "@/client/components/ui/alert";
-import { Button } from "@/client/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/client/components/ui/card";
-import { isHostedClientAuthMode } from "@/lib/auth-mode";
+import { Btn, btnClass } from "@/client/components/optic";
+import { StatusCard } from "@/client/components/StatusCard";
+import { Note } from "@/client/features/settings/optic/layout";
+import { getClientAuthMode, usesBetterAuthClient } from "@/lib/auth-mode";
 import { getSignInHref, getSignInHrefForLocation } from "@/lib/auth-redirect";
 
 const CLOUDFLARE_SETUP_GUIDE_URL =
@@ -59,96 +53,98 @@ export function AuthErrorCard({
 }
 
 function AuthConfigErrorCard({ message, onRetry }: CardProps) {
-  // Only name a mode's settings when the client build names that mode. With
-  // AUTH_MODE unset here the server mode is unknown, and the alert above
-  // already carries the server's exact message.
-  const clientAuthMode = import.meta.env.AUTH_MODE;
+  // The hint names the settings of the mode the server actually runs; the
+  // alert above already carries the server's exact message.
+  const clientAuthMode = getClientAuthMode();
 
   return (
-    <Card className="w-full max-w-2xl">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ShieldAlert className="size-5 text-destructive" />
+    <StatusCard
+      wide
+      title={
+        <>
+          <ShieldWarningIcon aria-hidden />
           Authentication setup required
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <Alert variant="destructive">
-          <AlertDescription>{message}</AlertDescription>
-        </Alert>
+        </>
+      }
+      actionsAlign="end"
+      actions={
+        <>
+          <Btn variant="quiet" onClick={onRetry}>
+            Try Again
+          </Btn>
+          <a
+            href={CLOUDFLARE_SETUP_GUIDE_URL}
+            target="_blank"
+            rel="noreferrer"
+            className={btnClass("primary")}
+          >
+            Open Setup Guide
+          </a>
+        </>
+      }
+    >
+      <Note tone="bad">{message}</Note>
 
-        {clientAuthMode === "hosted" ? (
-          <p className="text-muted-foreground">
-            Hosted mode requires{" "}
-            <code className="mx-1">BETTER_AUTH_SECRET</code>
-            (32+ characters), <code className="mx-1">BETTER_AUTH_URL</code>, and
-            Google OAuth credentials on the deployment.
-          </p>
-        ) : null}
-        {clientAuthMode === "cloudflare_access" ? (
-          <p className="text-muted-foreground">
-            Cloudflare Access mode requires
-            <code className="mx-1">TEAM_DOMAIN</code> (a full https URL) and
-            <code className="mx-1">POLICY_AUD</code> set on the deployment, with
-            an Access application protecting this hostname.
-          </p>
-        ) : null}
-      </CardContent>
-      <CardFooter className="justify-end gap-2">
-        <Button variant="ghost" onClick={onRetry}>
-          Try Again
-        </Button>
-        <Button
-          nativeButton={false}
-          render={
-            <a
-              href={CLOUDFLARE_SETUP_GUIDE_URL}
-              target="_blank"
-              rel="noreferrer"
-            />
-          }
-        >
-          Open Setup Guide
-        </Button>
-      </CardFooter>
-    </Card>
+      {clientAuthMode === "hosted" ? (
+        <p>
+          Hosted mode requires <code>BETTER_AUTH_SECRET</code> (32+ characters),{" "}
+          <code>BETTER_AUTH_URL</code>, and Google OAuth credentials on the
+          deployment.
+        </p>
+      ) : null}
+      {clientAuthMode === "everyapp" ? (
+        <p>
+          OpenSEO runs behind an Every App gateway, which signs people in.
+          Install it with <code>pnpm everyapp install</code> so it gets the
+          gateway&apos;s identity keys, and open it through the gateway.
+        </p>
+      ) : null}
+      {clientAuthMode === "cloudflare_access" ? (
+        <p>
+          Cloudflare Access mode requires <code>TEAM_DOMAIN</code> (a full https
+          URL) and <code>POLICY_AUD</code> set on the deployment, with an Access
+          application protecting this hostname.
+        </p>
+      ) : null}
+    </StatusCard>
   );
 }
 
 function UnauthenticatedErrorCard({ message, onRetry }: CardProps) {
-  const isHostedMode = isHostedClientAuthMode();
+  // A sign-in page exists wherever Better Auth accounts do.
+  const hasSignIn = usesBetterAuthClient();
   const signInHref =
     typeof window === "undefined"
       ? getSignInHref("/")
       : getSignInHrefForLocation(window.location);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !isHostedMode) {
+    if (typeof window === "undefined" || !hasSignIn) {
       return;
     }
 
     window.location.replace(signInHref);
-  }, [isHostedMode, signInHref]);
+  }, [hasSignIn, signInHref]);
 
-  if (isHostedMode) {
+  if (hasSignIn) {
     return null;
   }
 
   return (
-    <Card className="w-full max-w-md">
-      <CardHeader>
-        <CardTitle>Authentication required</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4 text-muted-foreground">
-        <p>{message}</p>
-        <p>
-          This deployment uses external authentication. Refresh your access
-          session, then try again.
-        </p>
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button onClick={onRetry}>Try Again</Button>
-      </CardFooter>
-    </Card>
+    <StatusCard
+      title="Authentication required"
+      actionsAlign="end"
+      actions={
+        <Btn variant="primary" onClick={onRetry}>
+          Try Again
+        </Btn>
+      }
+    >
+      <p>{message}</p>
+      <p>
+        This deployment uses external authentication. Refresh your access
+        session, then try again.
+      </p>
+    </StatusCard>
   );
 }

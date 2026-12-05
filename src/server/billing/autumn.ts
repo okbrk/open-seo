@@ -24,8 +24,9 @@ function loadAutumn(): Promise<Autumn> {
         // hot path, so keep the total retry window short: when Autumn is
         // rate-limiting or slow, an 8s backoff window held the isolate open
         // for seconds on every request and cascaded into region-wide
-        // congestion (incident 2026-07-06). Fail fast instead — a caller that
-        // can't gate surfaces an error rather than hanging.
+        // congestion (incident 2026-07-06). Fail fast instead. A call that
+        // gets no answer at all (an outage) is retried longer by the billing
+        // calls that use untilAutumnAnswers.
         retryConfig: {
           strategy: "backoff",
           backoff: {
@@ -55,6 +56,12 @@ export const autumn = {
       loadAutumn().then((client) => client.customers.get(...args)),
     update: (...args: Parameters<Autumn["customers"]["update"]>) =>
       loadAutumn().then((client) => client.customers.update(...args)),
+    delete: (...args: Parameters<Autumn["customers"]["delete"]>) =>
+      loadAutumn().then((client) => client.customers.delete(...args)),
+  },
+  events: {
+    aggregate: (...args: Parameters<Autumn["events"]["aggregate"]>) =>
+      loadAutumn().then((client) => client.events.aggregate(...args)),
   },
   invoices: {
     list: (...args: Parameters<Autumn["invoices"]["list"]>) =>
@@ -65,14 +72,20 @@ export const autumn = {
     // SDK's fail-open set, so a lost deduction surfaces as an error.
     finalize: (...args: Parameters<Autumn["balances"]["finalize"]>) =>
       loadAutumn().then((client) => client.balances.finalize(...args)),
+    update: (...args: Parameters<Autumn["balances"]["update"]>) =>
+      loadAutumn().then((client) => client.balances.update(...args)),
   },
   billing: {
     attach: (...args: Parameters<Autumn["billing"]["attach"]>) =>
       loadAutumn().then((client) => client.billing.attach(...args)),
+    previewAttach: (...args: Parameters<Autumn["billing"]["previewAttach"]>) =>
+      loadAutumn().then((client) => client.billing.previewAttach(...args)),
     openCustomerPortal: (
       ...args: Parameters<Autumn["billing"]["openCustomerPortal"]>
     ) =>
       loadAutumn().then((client) => client.billing.openCustomerPortal(...args)),
+    update: (...args: Parameters<Autumn["billing"]["update"]>) =>
+      loadAutumn().then((client) => client.billing.update(...args)),
   },
 };
 
