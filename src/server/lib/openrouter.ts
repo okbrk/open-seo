@@ -6,6 +6,10 @@ import {
 import { isEveryAppAuthMode } from "@/lib/auth-mode";
 import { gatewayCallFor } from "@/server/lib/gateway-attribution";
 import { getEnvValueSync, getWorkersEnv } from "@/server/lib/runtime-env";
+import {
+  openAiCompatibleGatewaySettings,
+  type OpenAiCompatibleGatewaySettings,
+} from "@/server/lib/openAiCompatibleGateway";
 
 /**
  * How a deployment reaches OpenRouter: with its own key, or behind an Every
@@ -14,7 +18,7 @@ import { getEnvValueSync, getWorkersEnv } from "@/server/lib/runtime-env";
  * resolves.
  */
 export type OpenRouterAccess =
-  | { apiKey: string; baseURL?: string }
+  | ({ apiKey: string; baseURL?: string } & OpenAiCompatibleGatewaySettings)
   | { gatewayFetch: typeof fetch };
 
 const GATEWAY_BASE_URL =
@@ -51,7 +55,9 @@ export function getOpenRouterAccess(env: object): OpenRouterAccess | null {
   // Any OpenAI-compatible endpoint that speaks OpenRouter's chat API; unset
   // means OpenRouter itself.
   const baseURL = getEnvValueSync(env, "OPENROUTER_BASE_URL");
-  return apiKey ? { apiKey, baseURL } : null;
+  return apiKey
+    ? { apiKey, baseURL, ...openAiCompatibleGatewaySettings(env) }
+    : null;
 }
 
 /** Sam's model, from its Durable Object env. Sync: Think's getModel() is. */
@@ -108,7 +114,7 @@ export function buildChatAgentModel(
   const model = modelId ?? DEFAULT_CHAT_AGENT_MODEL;
   const openrouter =
     "apiKey" in access
-      ? createOpenRouter({ apiKey: access.apiKey, baseURL: access.baseURL })
+      ? createOpenRouter(access)
       : createOpenRouter({
           apiKey: "gateway-managed",
           baseURL: GATEWAY_BASE_URL,

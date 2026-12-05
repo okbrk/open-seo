@@ -156,6 +156,7 @@ declare namespace Cloudflare {
     OPENROUTER_API_KEY?: string;
     // Optional base URL to use another OpenRouter-compatible provider.
     OPENROUTER_BASE_URL?: string;
+    OPENROUTER_HEADERS?: string;
     // Optional OpenRouter model slug override (defaults in openrouter.ts).
     OPENROUTER_MODEL?: string;
   }
