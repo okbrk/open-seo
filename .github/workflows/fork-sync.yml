@@ -1,0 +1,55 @@
+name: Fork sync
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: fork-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Replay fork patches on the newest upstream release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          ssh-key: ${{ secrets.FORK_SYNC_DEPLOY_KEY }}
+
+      - name: Replay patches
+        id: replay
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          bash scripts/fork-sync.sh
+
+      - name: Publish branch and pull request
+        if: steps.replay.outputs.status == 'prepared'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.replay.outputs.branch }}
+          TAG: ${{ steps.replay.outputs.latest }}
+          BASE: ${{ steps.replay.outputs.base }}
+        run: |
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "$BRANCH is already published"
+            exit 0
+          fi
+          git push origin "$BRANCH^1:refs/heads/$BRANCH"
+          gh api "repos/$GITHUB_REPOSITORY/pulls" \
+            -f base=main \
+            -f head="$BRANCH" \
+            -f title="Move the fork onto upstream $TAG" \
+            -f body="Upstream released $TAG. This branch is $TAG plus the fork patches that were on $BASE. Rehearse the database migrations, then land it with \`git push origin $BRANCH:main\`." \
+            --jq .html_url
+          git push origin "$BRANCH"
